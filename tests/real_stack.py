@@ -130,7 +130,7 @@ def main():
             'activeInternalSquads':[squad['uuid']]})
     source=api.request('POST','/hosts',{'inbound':{'configProfileUuid':profile['uuid'],'configProfileInboundUuid':inbound},
         'remark':'Original public','address':'127.0.0.1','port':443,'sni':'www.microsoft.com','fingerprint':'chrome',
-        'nodes':[node['uuid']],'internalSquads':{'mode':'ALLOW_ONLY','squads':[squad['uuid']]}})
+        'nodes':[node['uuid']],'tags':['MANUAL_TCP'],'internalSquads':{'mode':'ALLOW_ONLY','squads':[squad['uuid']]}})
     other=api.request('POST','/internal-squads',{'name':'Old inbound only','inbounds':[inbound]})
     restricted=api.request('POST','/users',{'username':'old-inbound-only',
                'expireAt':(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=1)).isoformat(),
@@ -360,7 +360,8 @@ print('PASS independent SSH ACL: VPN friend cannot use SSH, SSH-only client can'
         actual=api.request('GET','/config-profiles/'+profile['uuid'])
         assert len(actual['config']['inbounds'])==5
         assert actual['config']['inbounds'][0]==raw
-        expected_source=dict(snapshot['source'],remark='Multi CI TCP')
+        expected_source=dict(snapshot['source'],remark='Multi CI TCP',
+                             tags=[*snapshot['source']['tags'],'REMNA_MULTI_TCP'])
         assert api.request('GET','/hosts/'+source['uuid'])==expected_source
         source_backups=list(Path('/etc/remnawave-yggdrasil/backups').glob('*/source-before.json'))
         assert any(json.loads(path.read_text())==snapshot['source'] for path in source_backups)
@@ -375,7 +376,7 @@ print('PASS independent SSH ACL: VPN friend cannot use SSH, SSH-only client can'
         names=[urllib.parse.unquote(link.fragment) for link in parsed]
         assert 'Multi CI TCP' in names
         assert all(h['name'] in names for h in state['hosts'])
-        print('PASS original TCP renamed in Host/subscription: UUID, binding, connection parameters and ACL preserved',flush=True)
+        print('PASS original TCP named and tagged in the panel: subscription parameters, UUID, binding and ACL preserved',flush=True)
         # Test the same user-specific transport parameters the normal subscription exposes.
         transport_outbounds={}
         for host in state['hosts']:
@@ -489,7 +490,7 @@ print('PASS dedicated Ygg port: owner can connect only to Ygg address, other int
                 assert api.request('GET','/hosts/'+host['host_uuid'])['remark']=='Multi CI '+host['protocol'].upper()
         edited=api.request('GET','/hosts/'+ygg_host['host_uuid'])
         assert edited['remark']=='Edited in panel' and edited['internalSquads']['squads']==[other['uuid']]
-        assert len([h for h in api.hosts() if any(t.startswith('REMNA_MULTI_') for t in h.raw['tags'])])==4
+        assert len([h for h in api.hosts() if any(t.startswith('REMNA_MULTI_') for t in h.raw['tags'])])==5
         assert Path('/dev/shm/remna-ygg-hy2-key.pem').stat().st_mode & 0o077 == 0
         print('PASS all protocol listeners, panel profile/squad/Host control, preserved public VLESS, idempotence and protected certificate key')
         # Multi-mode regression: previously saved nonempty SSH ACL survived --no-ssh.

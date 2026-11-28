@@ -20,7 +20,7 @@ import certificates
 import provision
 from certificate_runtime import require_root_core
 
-VERSION='0.3.9'
+VERSION='0.3.10'
 FILES=('api.py','main.py','node.py','probe.py','multi.py','converter.py','provision.py','certificates.py','certificate_sources.py','certificate_runtime.py','ui.py','screen.py')
 
 
@@ -161,7 +161,8 @@ def main(argv=None):
     hosts=api.hosts()
     available=[h for h in hosts if h.profile==selected.profile and h.inbound in {i.uuid for i in selected.inbounds}
                and (not h.nodes or selected.uuid in h.nodes) and not h.raw.get('isDisabled') and not h.raw.get('isHidden')
-               and not any(t.startswith('REMNA_MULTI_') or t=='YGGDRASIL_NATIVE' for t in h.raw.get('tags',[]))]
+               and not any((t.startswith('REMNA_MULTI_') and t!=provision.TCP_HOST_TAG) or t=='YGGDRASIL_NATIVE'
+                           for t in h.raw.get('tags',[]))]
     profile=obj(api.request('GET','/config-profiles/'+selected.profile))
     shared_nodes=[string(d,'name') for value in seq(profile['nodes'])
                   if uid(d:=obj(value),'uuid')!=selected.uuid]
@@ -310,8 +311,9 @@ def main(argv=None):
     ui.page('6 · План применения')
     frame('ПЛАН ПРИМЕНЕНИЯ',[(selected.name+' · '+selected.address,'value'),('Профиль: '+profile['name'],'text')])
     field('Название исходного TCP Host',source.name+' → '+name+' TCP')
+    field('Тег исходного TCP Host',provision.TCP_HOST_TAG)
     if not source.nodes or len(source.nodes)>1:
-        say('  Это общий Host. Его новое имя будет видно всем пользователям этого Host,\n  включая подключения через другие привязанные ноды.','warning')
+        say('  Это общий Host. Имя и тег изменятся в общей записи для всех привязанных нод.','warning')
     for p,tag in mapping.items():
         say('\n  '+LABELS[p],'section')
         field('Inbound',tag)

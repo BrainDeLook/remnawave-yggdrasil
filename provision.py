@@ -5,6 +5,8 @@ from pathlib import Path
 from api import API, Error, Host, Node, obj, seq, string, uid
 from converter import LABELS, HOST_SUFFIXES
 
+TCP_HOST_TAG = 'REMNA_MULTI_TCP'
+
 
 def apply(api: API, node: Node, before: dict, config: dict, mapping: dict[str,str],
           source: Host, address: str, name: str, backup: Path,
@@ -41,8 +43,14 @@ def apply(api: API, node: Node, before: dict, config: dict, mapping: dict[str,st
         api.request('PATCH','/nodes',{'uuid':node.uuid,'configProfile':{
             'activeConfigProfileUuid':node.profile,'activeInbounds':active}})
     all_hosts=api.hosts()
+    source_update={'uuid':source.uuid}
     if current_source.name!=name+' TCP':
-        api.request('PATCH','/hosts',{'uuid':source.uuid,'remark':name+' TCP'})
+        source_update['remark']=name+' TCP'
+    tags=current_source.raw.get('tags',[])
+    if TCP_HOST_TAG not in tags:
+        source_update['tags']=[*tags,TCP_HOST_TAG]
+    if len(source_update)>1:
+        api.request('PATCH','/hosts',source_update)
     result=[]
     for protocol,tag in mapping.items():
         identifier=identifiers[tag]

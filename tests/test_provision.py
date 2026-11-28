@@ -109,7 +109,7 @@ class ProvisionTests(unittest.TestCase):
         self.assertFalse(panel.created[0]['isDisabled'])
         self.assertEqual(panel.created[0]['internalSquads'],{'mode':'EXCLUDE','squads':[]})
 
-    def test_selected_tcp_name_changes_only_remark_and_keeps_original_backup(self):
+    def test_selected_tcp_name_and_tag_preserve_existing_settings_and_backup(self):
         config,mapping=convert(Profile.parse({'inbounds':[BASE]}),'node-tcp',['ygg'])
         panel=Panel(config,[])
         tcp=panel.current_hosts[0]
@@ -122,21 +122,21 @@ class ProvisionTests(unittest.TestCase):
             saved=backup/'source-before.json'
             self.assertEqual(json.loads(saved.read_text(encoding='utf-8')),before)
             if os.name=='posix':self.assertEqual(saved.stat().st_mode&0o777,0o600)
-        self.assertEqual(tcp,dict(before,remark='🇳🇱 Нидерланды TCP'))
+        expected_tags=['MANUAL_TAG','REMNA_MULTI_TCP']
+        self.assertEqual(tcp,dict(before,remark='🇳🇱 Нидерланды TCP',tags=expected_tags))
         writes=[body for method,path,body in panel.requests if method=='PATCH' and path=='/hosts' and body['uuid']==tcp['uuid']]
-        self.assertEqual(writes,[{'uuid':tcp['uuid'],'remark':'🇳🇱 Нидерланды TCP'}])
+        self.assertEqual(writes,[{'uuid':tcp['uuid'],'remark':'🇳🇱 Нидерланды TCP','tags':expected_tags}])
         self.assertEqual(panel.granted,[])
 
-    def test_tcp_rename_is_idempotent_and_keeps_source_selectable(self):
+    def test_tcp_tag_is_added_once_when_name_already_matches(self):
         config,mapping=convert(Profile.parse({'inbounds':[BASE]}),'node-tcp',['ygg'])
         panel=Panel(config,[]);tcp=panel.current_hosts[0]
+        tcp['remark']='Node TCP'
         with tempfile.TemporaryDirectory() as directory:
             for _ in range(2):
                 apply(panel,Node.parse(NODE),config,config,mapping,Host.parse(tcp),'200:db8::1','Node',Path(directory))
         writes=[body for method,path,body in panel.requests if method=='PATCH' and path=='/hosts' and body['uuid']==tcp['uuid']]
-        self.assertEqual(writes,[{'uuid':tcp['uuid'],'remark':'Node TCP'}])
-        self.assertEqual(tcp.get('tags'),SOURCE.get('tags'))
-        self.assertFalse(any(tag.startswith('REMNA_MULTI_') for tag in tcp.get('tags',[])))
+        self.assertEqual(writes,[{'uuid':tcp['uuid'],'tags':['REMNA_MULTI_TCP']}])
 
     def test_shared_tcp_host_is_renamed_in_place_without_changing_scope(self):
         for nodes in ([],[NODE['uuid'],str(uuid4())]):
@@ -146,7 +146,7 @@ class ProvisionTests(unittest.TestCase):
                 before=copy.deepcopy(tcp)
                 with tempfile.TemporaryDirectory() as directory:
                     apply(panel,Node.parse(NODE),config,config,mapping,Host.parse(tcp),'200:db8::1','Node',Path(directory))
-                self.assertEqual(tcp,dict(before,remark='Node TCP'))
+                self.assertEqual(tcp,dict(before,remark='Node TCP',tags=['REMNA_MULTI_TCP']))
                 self.assertEqual(len(panel.created),1)
 
     def test_source_rebound_during_wizard_stops_before_panel_writes(self):
