@@ -7,7 +7,7 @@ import unittest
 from uuid import uuid4
 from api import Error, Host, Node
 from converter import Profile, convert, LABELS, HOST_SUFFIXES
-from provision import apply
+from provision import apply, can_bind_source_node
 from test_api import NODE, SOURCE
 from test_converter import BASE
 
@@ -19,6 +19,7 @@ class Panel:
         self.created=[]; self.updates=[]; self.granted=granted
         self.current_hosts=[copy.deepcopy(SOURCE)]
         self.node=copy.deepcopy(NODE); self.requests=[]
+        self.profile_nodes=[{'uuid':NODE['uuid']}]
     def nodes(self): return [Node.parse(NODE)]
     def hosts(self): return [Host.parse(h) for h in self.current_hosts]
     def request(self,method,path,body=None):
@@ -26,7 +27,8 @@ class Panel:
         if method=='GET' and path.startswith('/nodes/'):
             return dict(self.node,isConnected=False)  # Expected transient while applying the profile.
         if method=='GET' and path.startswith('/config-profiles/'):
-            return {'config':copy.deepcopy(self.config),'inbounds':[{'uuid':value,'tag':tag} for tag,value in self.ids.items()]}
+            return {'config':copy.deepcopy(self.config),'nodes':self.profile_nodes,
+                    'inbounds':[{'uuid':value,'tag':tag} for tag,value in self.ids.items()]}
         if method=='GET' and path.startswith('/hosts/'):
             return copy.deepcopy(next(h for h in self.current_hosts if h['uuid']==path.rsplit('/',1)[1]))
         if method=='PATCH' and path=='/nodes': self.updates.append(body); return {}
@@ -143,11 +145,38 @@ class ProvisionTests(unittest.TestCase):
             with self.subTest(nodes=nodes):
                 config,mapping=convert(Profile.parse({'inbounds':[BASE]}),'node-tcp',['ygg'])
                 panel=Panel(config,[]);tcp=panel.current_hosts[0];tcp['nodes']=nodes
+                panel.profile_nodes.append({'uuid':str(uuid4())})
+                self.assertFalse(can_bind_source_node(Host.parse(tcp),Node.parse(NODE),{'nodes':panel.profile_nodes}))
                 before=copy.deepcopy(tcp)
                 with tempfile.TemporaryDirectory() as directory:
                     apply(panel,Node.parse(NODE),config,config,mapping,Host.parse(tcp),'200:db8::1','Node',Path(directory))
                 self.assertEqual(tcp,dict(before,remark='Node TCP',tags=['REMNA_MULTI_TCP']))
                 self.assertEqual(len(panel.created),1)
+
+    def test_tcp_without_nodes_is_bound_in_place_on_single_node_profile(self):
+        config,mapping=convert(Profile.parse({'inbounds':[BASE]}),'node-tcp',['ygg'])
+        panel=Panel(config,[])
+        tcp=panel.current_hosts[0]
+        tcp.update(nodes=[],remark='Node TCP',tags=['REMNA_MULTI_TCP'])
+        before=copy.deepcopy(tcp)
+        source=Host.parse(tcp)
+        node=Node.parse(NODE)
+        self.assertTrue(can_bind_source_node(source,node,{'nodes':panel.profile_nodes}))
+        with tempfile.TemporaryDirectory() as directory:
+            apply(panel,node,config,config,mapping,source,'200:db8::1','Node',Path(directory),bind_source_node=True)
+        self.assertEqual(tcp,dict(before,nodes=[node.uuid]))
+        self.assertFalse(can_bind_source_node(Host.parse(tcp),node,{'nodes':panel.profile_nodes}))
+
+    def test_tcp_binding_stops_if_another_node_joins_profile(self):
+        config,mapping=convert(Profile.parse({'inbounds':[BASE]}),'node-tcp',['ygg'])
+        panel=Panel(config,[])
+        panel.current_hosts[0]['nodes']=[]
+        panel.profile_nodes.append({'uuid':str(uuid4())})
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(Error,'Изменился список нод TCP-профиля'):
+                apply(panel,Node.parse(NODE),config,config,mapping,Host.parse(panel.current_hosts[0]),
+                      '200:db8::1','Node',Path(directory),bind_source_node=True)
+        self.assertTrue(all(method=='GET' for method,_,_ in panel.requests))
 
     def test_source_rebound_during_wizard_stops_before_panel_writes(self):
         config,mapping=convert(Profile.parse({'inbounds':[BASE]}),'node-tcp',['ygg'])

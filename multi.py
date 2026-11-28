@@ -20,7 +20,7 @@ import certificates
 import provision
 from certificate_runtime import require_root_core
 
-VERSION='0.3.10'
+VERSION='0.3.11'
 FILES=('api.py','main.py','node.py','probe.py','multi.py','converter.py','provision.py','certificates.py','certificate_sources.py','certificate_runtime.py','ui.py','screen.py')
 
 
@@ -312,7 +312,14 @@ def main(argv=None):
     frame('ПЛАН ПРИМЕНЕНИЯ',[(selected.name+' · '+selected.address,'value'),('Профиль: '+profile['name'],'text')])
     field('Название исходного TCP Host',source.name+' → '+name+' TCP')
     field('Тег исходного TCP Host',provision.TCP_HOST_TAG)
-    if not source.nodes or len(source.nodes)>1:
+    bind_source_node=provision.can_bind_source_node(source,selected,profile)
+    if bind_source_node:
+        field('Ноды исходного TCP Host',selected.name+' (будет добавлена)')
+    elif not source.nodes:
+        say('  Поле «Ноды» останется пустым: у профиля несколько нод.\n  При необходимости задайте список у TCP Host в панели.','warning')
+    else:
+        field('Ноды исходного TCP Host','сохранить текущий список')
+    if not bind_source_node and len(source.nodes)!=1:
         say('  Это общий Host. Имя и тег изменятся в общей записи для всех привязанных нод.','warning')
     for p,tag in mapping.items():
         say('\n  '+LABELS[p],'section')
@@ -380,7 +387,8 @@ def main(argv=None):
         section(3,'Применение: профиль и Host')
         # Root-only journal is useful if an API call times out after being applied.
         local.write(backup/'plan.json',json.dumps({'node':selected.uuid,'mapping':mapping}))
-        provision.apply(api,selected,profile['config'],config,mapping,source,address,name,backup,old.get('name'))
+        provision.apply(api,selected,profile['config'],config,mapping,source,address,name,backup,old.get('name'),
+                        bind_source_node=bind_source_node)
         current_profile=obj(api.request('GET','/config-profiles/'+selected.profile))
         tags={i['uuid']:i['tag'] for i in current_profile['inbounds']}
         inventory=[]

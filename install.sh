@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
-VERSION=v0.3.10
-BUNDLE_SHA256=ba3afbc9366e7bb0cca954955d8972bac85d85569752adac82b2ec1eb6dcf9d2
+VERSION=v0.3.11
+BUNDLE_SHA256=8a42420aaaf2b35287006bf9a5cbfc821b757ad7fcda3839fa7772423c22df08
 URL="https://github.com/BrainDeLook/remnawave-yggdrasil/releases/download/$VERSION/remnawave-yggdrasil-$VERSION.tar"
 color_section='' color_text='' color_error='' color_reset=''
 if [[ -t 1 && ${TERM:-} != dumb && ! -v NO_COLOR ]]; then

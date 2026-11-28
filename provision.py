@@ -8,9 +8,13 @@ from converter import LABELS, HOST_SUFFIXES
 TCP_HOST_TAG = 'REMNA_MULTI_TCP'
 
 
+def can_bind_source_node(source: Host, node: Node, profile: dict) -> bool:
+    return not source.nodes and {uid(obj(value),'uuid') for value in seq(profile['nodes'])}=={node.uuid}
+
+
 def apply(api: API, node: Node, before: dict, config: dict, mapping: dict[str,str],
           source: Host, address: str, name: str, backup: Path,
-          previous_name: str | None = None) -> list[dict]:
+          previous_name: str | None = None, *, bind_source_node: bool = False) -> list[dict]:
     """Format the selected TCP Host; preserve other edits on existing transports."""
     selected=Node.parse(api.request('GET','/nodes/'+node.uuid),require_connected=False)
     if selected.profile!=node.profile:
@@ -21,6 +25,8 @@ def apply(api: API, node: Node, before: dict, config: dict, mapping: dict[str,st
     current_source=Host.parse(api.request('GET','/hosts/'+source.uuid))
     if (current_source.profile,current_source.inbound,current_source.nodes)!=(source.profile,source.inbound,source.nodes):
         raise Error('Привязка исходного TCP Host изменилась во время установки. Повторите запуск; настройки панели не менялись.')
+    if bind_source_node and not can_bind_source_node(current_source,node,current):
+        raise Error('Изменился список нод TCP-профиля. Повторите запуск, чтобы проверить план привязки Host.')
     backup.mkdir(parents=True,exist_ok=True,mode=0o700)
     (backup/'profile-before.json').write_text(json.dumps(current,ensure_ascii=False,indent=2),encoding='utf-8')
     (backup/'profile-before.json').chmod(0o600)
@@ -49,6 +55,8 @@ def apply(api: API, node: Node, before: dict, config: dict, mapping: dict[str,st
     tags=current_source.raw.get('tags',[])
     if TCP_HOST_TAG not in tags:
         source_update['tags']=[*tags,TCP_HOST_TAG]
+    if bind_source_node:
+        source_update['nodes']=[node.uuid]
     if len(source_update)>1:
         api.request('PATCH','/hosts',source_update)
     result=[]

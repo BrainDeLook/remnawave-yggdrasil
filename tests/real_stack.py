@@ -13,9 +13,10 @@ import time
 import urllib.request
 import urllib.parse
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from api import API, Error, Node
+from api import API, Error, Host, Node
 from node import run
 from probe import export, verify
+from provision import apply, can_bind_source_node
 ROOT=Path(__file__).resolve().parents[1]
 
 
@@ -569,6 +570,22 @@ print('PASS subscription mode: unlisted Ygg source allowed, legacy/SSH/other des
         verify(client)
         print('PASS actual full-screen installer: default No, explicit Yes, private token/log and terminal restoration',flush=True)
         verify_neighbours()
+        single_node=Node.parse(api.request('GET','/nodes/'+unrelated_node['uuid']))
+        single_profile=api.request('GET','/config-profiles/'+other_profile['uuid'])
+        single_host=api.request('PATCH','/hosts',{'uuid':unrelated_source['uuid'],'nodes':[]})
+        single_source=Host.parse(single_host)
+        assert can_bind_source_node(single_source,single_node,single_profile)
+        single_links=api.request('GET','/subscriptions/by-username/'+unrelated_user['username'])['links']
+        with tempfile.TemporaryDirectory() as backups:
+            apply(api,single_node,single_profile['config'],single_profile['config'],{},
+                  single_source,single_source.address,'Single CI',Path(backups),bind_source_node=True)
+        assert api.request('GET','/hosts/'+single_source.uuid)==dict(
+            single_host,nodes=[single_node.uuid],remark='Single CI TCP',tags=[*single_host['tags'],'REMNA_MULTI_TCP'])
+        bound_links=api.request('GET','/subscriptions/by-username/'+unrelated_user['username'])['links']
+        assert any(urllib.parse.unquote(urllib.parse.urlsplit(link).fragment)=='Single CI TCP' for link in bound_links)
+        assert [link.split('#',1)[0] for link in bound_links]==[link.split('#',1)[0] for link in single_links]
+        verify(unrelated_client)
+        print('PASS TCP Host nodes field set in place on single-node profile; subscription and HTTPS preserved',flush=True)
         run('ip','link','del','ry-host'); run('ip','netns','del','remna-ygg-ci')
     finally:
         if foreign_ssh is not None:
